@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>00:00:00</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Lato:wght@300;400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0a0a0f;
+      --fg: #e8e4d9;
+      --accent: #c8a96e;
+      --dim: rgba(232, 228, 217, 0.3);
+      --dim2: rgba(232, 228, 217, 0.08);
+      --clock-font: 'Share Tech Mono', monospace;
+      --body-font: 'Lato', sans-serif;
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--body-font);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Noise texture overlay */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 100;
+      opacity: 0.6;
+    }
+
+    /* Radial glow behind clock */
+    body::after {
+      content: '';
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 70vw; height: 70vh;
+      background: radial-gradient(ellipse, rgba(200, 169, 110, 0.06) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    #app {
+      position: fixed; inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 1;
+    }
+
+    /* Thin top bar */
+    #topbar {
+      position: fixed; top: 0; left: 0; right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      opacity: 0.4;
+    }
+
+    /* Date display */
+    #date {
+      font-family: var(--body-font);
+      font-weight: 300;
+      font-size: clamp(0.7rem, 1.5vw, 0.9rem);
+      letter-spacing: 0.35em;
+      text-transform: uppercase;
+      color: var(--dim);
+      margin-bottom: 2.5rem;
+      opacity: 0;
+      animation: fadeUp 1.2s ease forwards 0.3s;
+    }
+
+    /* Clock */
+    #clock-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 0.02em;
+      opacity: 0;
+      animation: fadeUp 1s ease forwards 0.5s;
+    }
+
+    #clock {
+      font-family: var(--clock-font);
+      font-size: clamp(4rem, 18vw, 16rem);
+      line-height: 1;
+      color: var(--fg);
+      letter-spacing: -0.02em;
+      text-shadow:
+        0 0 80px rgba(200, 169, 110, 0.12),
+        0 0 2px rgba(232, 228, 217, 0.4);
+      /* Prevent layout jump from digit width changes */
+      font-variant-numeric: tabular-nums;
+      -webkit-font-feature-settings: "tnum";
+      font-feature-settings: "tnum";
+    }
+
+    #ampm {
+      font-family: var(--body-font);
+      font-weight: 300;
+      font-size: clamp(0.9rem, 2vw, 1.3rem);
+      letter-spacing: 0.2em;
+      color: var(--accent);
+      align-self: flex-end;
+      padding-bottom: 0.7em;
+      margin-left: 0.5em;
+      opacity: 0.85;
+    }
+
+    /* Timezone / seconds line */
+    #subline {
+      margin-top: 1.8rem;
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+      opacity: 0;
+      animation: fadeUp 1s ease forwards 0.7s;
+    }
+
+    #seconds-display {
+      font-family: var(--clock-font);
+      font-size: clamp(1rem, 2.5vw, 1.6rem);
+      color: var(--accent);
+      letter-spacing: 0.05em;
+      opacity: 0.75;
+    }
+
+    .divider {
+      width: 1px;
+      height: 1.2em;
+      background: var(--dim);
+    }
+
+    #timezone {
+      font-family: var(--body-font);
+      font-weight: 300;
+      font-size: clamp(0.65rem, 1.2vw, 0.8rem);
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: var(--dim);
+    }
+
+    /* Settings toggle */
+    #settings-btn {
+      position: fixed;
+      bottom: 2rem; right: 2rem;
+      width: 36px; height: 36px;
+      border: 1px solid var(--dim2);
+      border-radius: 50%;
+      background: transparent;
+      color: var(--dim);
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: border-color 0.2s, color 0.2s;
+      opacity: 0;
+      animation: fadeIn 1s ease forwards 1.2s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #settings-btn:hover { border-color: var(--accent); color: var(--accent); }
+    #settings-btn svg { width: 14px; height: 14px; }
+
+    /* Settings panel */
+    #settings {
+      position: fixed;
+      bottom: 5rem; right: 2rem;
+      background: rgba(12, 12, 18, 0.92);
+      border: 1px solid var(--dim2);
+      border-radius: 8px;
+      padding: 1.2rem 1.4rem;
+      min-width: 200px;
+      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(20px);
+      display: none;
+      flex-direction: column;
+      gap: 1rem;
+      z-index: 50;
+    }
+    #settings.open { display: flex; }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .setting-label {
+      font-size: 0.72rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--dim);
+      font-weight: 300;
+    }
+
+    /* Toggle switch — Safari compatible */
+    .toggle {
+      position: relative;
+      width: 36px; height: 20px;
+      flex-shrink: 0;
+    }
+    .toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .toggle-track {
+      position: absolute; inset: 0;
+      background: var(--dim2);
+      border: 1px solid var(--dim2);
+      border-radius: 20px;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .toggle input:checked + .toggle-track {
+      background: rgba(200, 169, 110, 0.25);
+      border-color: var(--accent);
+    }
+    .toggle-track::after {
+      content: '';
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: var(--fg);
+      opacity: 0.5;
+      transition: transform 0.2s, opacity 0.2s;
+    }
+    .toggle input:checked + .toggle-track::after {
+      transform: translateX(16px);
+      opacity: 1;
+      background: var(--accent);
+    }
+
+    /* Horizontal rule in settings */
+    .setting-sep {
+      height: 1px;
+      background: var(--dim2);
+      margin: 0 -0.2rem;
+    }
+
+    /* Theme swatches */
+    .theme-swatches {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .swatch {
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .swatch:hover { transform: scale(1.1); }
+    .swatch.active { border-color: var(--fg); }
+
+    /* Color themes */
+    body.theme-gold { --accent: #c8a96e; }
+    body.theme-mint { --accent: #6ecaa6; }
+    body.theme-rose { --accent: #c96e8a; }
+    body.theme-sky  { --accent: #6eaac8; }
+    body.theme-lavender { --accent: #9e7ec8; }
+
+    /* 24h vs 12h */
+    body.mode-24 #ampm { display: none; }
+
+    /* Fullscreen button */
+    #fs-btn {
+      position: fixed;
+      bottom: 2rem; left: 2rem;
+      width: 36px; height: 36px;
+      border: 1px solid var(--dim2);
+      border-radius: 50%;
+      background: transparent;
+      color: var(--dim);
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: border-color 0.2s, color 0.2s;
+      opacity: 0;
+      animation: fadeIn 1s ease forwards 1.2s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #fs-btn:hover { border-color: var(--accent); color: var(--accent); }
+    #fs-btn svg { width: 14px; height: 14px; }
+
+    /* Pulse on second tick */
+    @-webkit-keyframes tick {
+      0%   { opacity: 1; }
+      50%  { opacity: 0.65; }
+      100% { opacity: 1; }
+    }
+    @keyframes tick {
+      0%   { opacity: 1; }
+      50%  { opacity: 0.65; }
+      100% { opacity: 1; }
+    }
+    .ticking { -webkit-animation: tick 1s ease; animation: tick 1s ease; }
+
+    @-webkit-keyframes fadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    @-webkit-keyframes fadeIn {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+
+    /* Colon blink */
+    .blink-colon {
+      display: inline-block;
+      -webkit-animation: blink 1s step-start infinite;
+      animation: blink 1s step-start infinite;
+    }
+    @-webkit-keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.2; }
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.2; }
+    }
+
+    /* Hover to dim for reading */
+    #app:hover #clock { opacity: 0.97; }
+
+    @media (max-width: 480px) {
+      #settings { right: 1rem; bottom: 4.5rem; }
+      #settings-btn, #fs-btn { bottom: 1.2rem; }
+      #fs-btn { left: 1rem; }
+      #settings-btn { right: 1rem; }
+    }
+  </style>
+</head>
+<body class="theme-gold">
+<div id="topbar"></div>
+
+<div id="app">
+  <div id="date">Monday, 27 April 2026</div>
+
+  <div id="clock-wrap">
+    <div id="clock"><span id="hh">12</span><span class="blink-colon">:</span><span id="mm">00</span></div>
+    <div id="ampm">AM</div>
+  </div>
+
+  <div id="subline">
+    <div id="seconds-display">:00</div>
+    <div class="divider"></div>
+    <div id="timezone">UTC+0</div>
+  </div>
+</div>
+
+<button id="fs-btn" title="Fullscreen" aria-label="Toggle fullscreen">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+  </svg>
+</button>
+
+<button id="settings-btn" title="Settings" aria-label="Settings">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+  </svg>
+</button>
+
+<div id="settings">
+  <div class="setting-row">
+    <span class="setting-label">24-Hour</span>
+    <label class="toggle">
+      <input type="checkbox" id="toggle-24h">
+      <span class="toggle-track"></span>
+    </label>
+  </div>
+  <div class="setting-sep"></div>
+  <div class="setting-row">
+    <span class="setting-label">Blink colon</span>
+    <label class="toggle">
+      <input type="checkbox" id="toggle-blink" checked>
+      <span class="toggle-track"></span>
+    </label>
+  </div>
+  <div class="setting-sep"></div>
+  <div class="setting-row">
+    <span class="setting-label">Accent</span>
+    <div class="theme-swatches">
+      <div class="swatch active" data-theme="gold" style="background:#c8a96e" title="Gold"></div>
+      <div class="swatch" data-theme="mint" style="background:#6ecaa6" title="Mint"></div>
+      <div class="swatch" data-theme="rose" style="background:#c96e8a" title="Rose"></div>
+      <div class="swatch" data-theme="sky" style="background:#6eaac8" title="Sky"></div>
+      <div class="swatch" data-theme="lavender" style="background:#9e7ec8" title="Lavender"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var hh = document.getElementById('hh');
+    var mm = document.getElementById('mm');
+    var ampm = document.getElementById('ampm');
+    var dateEl = document.getElementById('date');
+    var secEl = document.getElementById('seconds-display');
+    var tzEl = document.getElementById('timezone');
+    var titleEl = document.title;
+    var colonEls = document.querySelectorAll('.blink-colon');
+    var use24 = false;
+    var blinkOn = true;
+    var prevSec = -1;
+
+    var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    var months = ['January','February','March','April','May','June',
+                  'July','August','September','October','November','December'];
+
+    function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+    function getTZ() {
+      try {
+        var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        // Get UTC offset
+        var now = new Date();
+        var offset = -now.getTimezoneOffset();
+        var sign = offset >= 0 ? '+' : '-';
+        var absOff = Math.abs(offset);
+        var h = Math.floor(absOff / 60);
+        var m = absOff % 60;
+        return 'UTC' + sign + h + (m ? ':' + pad(m) : '');
+      } catch (e) { return ''; }
+    }
+
+    function tick() {
+      var now = new Date();
+      var h = now.getHours();
+      var min = now.getMinutes();
+      var sec = now.getSeconds();
+
+      if (sec === prevSec) return;
+      prevSec = sec;
+
+      var displayH, ap;
+      if (use24) {
+        displayH = pad(h);
+        ap = '';
+      } else {
+        ap = h >= 12 ? 'PM' : 'AM';
+        var h12 = h % 12;
+        displayH = pad(h12 === 0 ? 12 : h12);
+      }
+
+      hh.textContent = displayH;
+      mm.textContent = pad(min);
+      ampm.textContent = ap;
+      secEl.textContent = ':' + pad(sec);
+
+      // Tab title
+      document.title = displayH + ':' + pad(min) + (use24 ? '' : ' ' + ap);
+
+      // Date line — update only when needed
+      var d = now.getDate();
+      var dateStr = days[now.getDay()] + ', ' + d + ' ' + months[now.getMonth()] + ' ' + now.getFullYear();
+      if (dateEl.textContent !== dateStr) dateEl.textContent = dateStr;
+
+      // TZ
+      var tz = getTZ();
+      if (tzEl.textContent !== tz) tzEl.textContent = tz;
+
+      // Blink
+      if (!blinkOn) {
+        for (var i = 0; i < colonEls.length; i++) {
+          colonEls[i].style.webkitAnimation = 'none';
+          colonEls[i].style.animation = 'none';
+          colonEls[i].style.opacity = '1';
+        }
+      } else {
+        for (var i = 0; i < colonEls.length; i++) {
+          colonEls[i].style.webkitAnimation = '';
+          colonEls[i].style.animation = '';
+          colonEls[i].style.opacity = '';
+        }
+      }
+    }
+
+    tick();
+    setInterval(tick, 250); // Poll at 250ms for Safari reliability
+
+    // Settings panel
+    var settingsBtn = document.getElementById('settings-btn');
+    var panel = document.getElementById('settings');
+    settingsBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      panel.classList.toggle('open');
+    });
+    document.addEventListener('click', function () { panel.classList.remove('open'); });
+    panel.addEventListener('click', function (e) { e.stopPropagation(); });
+
+    // 24h toggle
+    document.getElementById('toggle-24h').addEventListener('change', function () {
+      use24 = this.checked;
+      document.body.classList.toggle('mode-24', use24);
+      prevSec = -1; tick();
+      // Persist
+      try { localStorage.setItem('clock_24h', use24 ? '1' : '0'); } catch(e){}
+    });
+
+    // Blink toggle
+    document.getElementById('toggle-blink').addEventListener('change', function () {
+      blinkOn = this.checked;
+      try { localStorage.setItem('clock_blink', blinkOn ? '1' : '0'); } catch(e){}
+    });
+
+    // Theme swatches
+    var swatches = document.querySelectorAll('.swatch');
+    var currentTheme = 'gold';
+    for (var i = 0; i < swatches.length; i++) {
+      swatches[i].addEventListener('click', (function(sw) {
+        return function() {
+          var theme = sw.getAttribute('data-theme');
+          document.body.className = document.body.className.replace(/theme-\w+/, 'theme-' + theme);
+          currentTheme = theme;
+          for (var j = 0; j < swatches.length; j++) swatches[j].classList.remove('active');
+          sw.classList.add('active');
+          try { localStorage.setItem('clock_theme', theme); } catch(e){}
+        };
+      })(swatches[i]));
+    }
+
+    // Fullscreen
+    var fsBtn = document.getElementById('fs-btn');
+    fsBtn.addEventListener('click', function () {
+      var el = document.documentElement;
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        if (el.requestFullscreen) el.requestFullscreen();
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      } else {
+        if (document.exitFullscreen) document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      }
+    });
+
+    // Restore preferences
+    try {
+      var saved24 = localStorage.getItem('clock_24h');
+      if (saved24 === '1') {
+        use24 = true;
+        document.getElementById('toggle-24h').checked = true;
+        document.body.classList.add('mode-24');
+      }
+      var savedBlink = localStorage.getItem('clock_blink');
+      if (savedBlink === '0') {
+        blinkOn = false;
+        document.getElementById('toggle-blink').checked = false;
+      }
+      var savedTheme = localStorage.getItem('clock_theme');
+      if (savedTheme) {
+        document.body.className = document.body.className.replace(/theme-\w+/, 'theme-' + savedTheme);
+        currentTheme = savedTheme;
+        for (var j = 0; j < swatches.length; j++) {
+          swatches[j].classList.toggle('active', swatches[j].getAttribute('data-theme') === savedTheme);
+        }
+      }
+    } catch(e){}
+  })();
+</script>
+</body>
+</html>
